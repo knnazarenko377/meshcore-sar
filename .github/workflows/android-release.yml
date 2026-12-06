@@ -62,11 +62,14 @@ jobs:
           flutter build apk --release --split-per-abi
 
       - name: Collect artifacts
+        env:
+          TAG: ${{ github.event.inputs.tag || github.ref_name }}
         run: |
           mkdir -p dist
-          cp build/app/outputs/flutter-apk/app-release.apk dist/meshcore-sar-universal.apk
+          cp build/app/outputs/flutter-apk/app-release.apk "dist/meshcore-sar-${TAG}-universal.apk"
           for f in build/app/outputs/flutter-apk/app-*-release.apk; do
-            cp "$f" "dist/meshcore-sar-$(basename "$f" | sed 's/app-//; s/-release//')"
+            abi=$(basename "$f" | sed 's/app-//; s/-release.apk//')
+            cp "$f" "dist/meshcore-sar-${TAG}-${abi}.apk"
           done
           ls -la dist
 
