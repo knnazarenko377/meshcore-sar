@@ -30,6 +30,7 @@ import '../services/profile_device_key_resolver.dart';
 import '../services/profile_manager.dart';
 import '../services/profile_workspace_coordinator.dart';
 import '../services/profiles_feature_service.dart';
+import '../services/connection_keepalive_service.dart';
 
 enum _HomeTab { messages, contacts, sensors, map }
 
@@ -67,6 +68,7 @@ class _HomeScreenState extends State<HomeScreen>
   bool _isSimpleMode = false;
   AppLifecycleState _lifecycleState = AppLifecycleState.resumed;
   String? _lastProfileDeviceKey;
+  bool? _keepAliveActive;
   Timer? _sensorAutoRefreshTicker;
 
   List<_HomeTab> get _enabledTabs {
@@ -96,6 +98,7 @@ class _HomeScreenState extends State<HomeScreen>
     _appProvider = context.read<AppProvider>();
     _connectionProvider = context.read<ConnectionProvider>();
     _connectionProvider.addListener(_handleConnectionProviderChanged);
+    _connectionProvider.addListener(_syncKeepAliveService);
     _isMapEnabled = _appProvider.isMapEnabled;
     _isContactsEnabled = _appProvider.isContactsEnabled;
     _isSensorsEnabled = _appProvider.isSensorsEnabled;
@@ -116,6 +119,7 @@ class _HomeScreenState extends State<HomeScreen>
 
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _handleConnectionProviderChanged();
+      
     });
     _configureSensorAutoRefreshTicker();
   }
@@ -257,10 +261,25 @@ class _HomeScreenState extends State<HomeScreen>
     );
   }
 
+void _syncKeepAliveService() {
+    final info = _connectionProvider.deviceInfo;
+    final shouldRun = info.isConnected || _connectionProvider.isReconnecting;
+    if (_keepAliveActive == shouldRun) return;
+    _keepAliveActive = shouldRun;
+    if (shouldRun) {
+      unawaited(ConnectionKeepAliveService.start(
+        info.selfName ?? info.deviceName ?? 'device',
+      ));
+    } else {
+      unawaited(ConnectionKeepAliveService.stop());
+    }
+  }
+  
   @override
   void dispose() {
     _sensorAutoRefreshTicker?.cancel();
     _connectionProvider.removeListener(_handleConnectionProviderChanged);
+    _connectionProvider.removeListener(_syncKeepAliveService);
     WidgetsBinding.instance.removeObserver(this);
     _appProvider.setFastLocationUiActive(false);
     _appProvider.removeListener(_handleAppProviderChanged);
@@ -601,7 +620,12 @@ class _HomeScreenState extends State<HomeScreen>
     final shouldHideUI = _isMapEnabled && _isMapFullscreen && isMapTabActive;
     final shouldShowTabBar = enabledTabs.length > 1;
 
-    return Scaffold(
+        return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, result) {
+        if (!didPop) ConnectionKeepAliveService.moveToBack();
+      },
+      child: Scaffold(
       appBar: shouldHideUI
           ? null
           : AppBar(
@@ -913,6 +937,7 @@ class _HomeScreenState extends State<HomeScreen>
                 );
               },
             ),
+      ),
     );
   }
 
