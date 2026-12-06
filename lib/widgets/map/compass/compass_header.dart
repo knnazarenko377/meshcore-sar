@@ -55,35 +55,36 @@ class CompassHeader extends StatelessWidget {
         if (position != null) _LocationFormatToggle(position: position),
         const SizedBox(height: 12),
         // Large compass with zoom controls
-          GestureDetector(
-            onScaleStart: (details) {
-              onScaleStart();
-            },
-            onScaleUpdate: (details) {
-              onZoomUpdate(details.scale);
-            },
-            onScaleEnd: (details) {
-              onScaleEnd();
-            },
-            onTapUp: (details) => _handleCompassTap(details.localPosition),
-            child: SizedBox(
-              width: 300,
-              height: 300,
-              child: _DetailedCompassPainter(
-                heading: heading ?? 0,
-                hasHeading: hasHeading,
-                currentPosition: currentPosition,
-                contacts: contacts,
-                sarMarkers: sarMarkers,
-                zoomLevel: zoomLevel,
-                selectedContact: selectedContact,
-              ),
+        GestureDetector(
+          onScaleStart: (details) {
+            onScaleStart();
+          },
+          onScaleUpdate: (details) {
+            onZoomUpdate(details.scale);
+          },
+          onScaleEnd: (details) {
+            onScaleEnd();
+          },
+          onTapUp: (details) => _handleCompassTap(details.localPosition),
+          child: SizedBox(
+            width: 300,
+            height: 300,
+            child: _DetailedCompassPainter(
+              heading: heading ?? 0,
+              hasHeading: hasHeading,
+              currentPosition: currentPosition,
+              contacts: contacts,
+              sarMarkers: sarMarkers,
+              zoomLevel: zoomLevel,
+              selectedContact: selectedContact,
             ),
           ),
+        ),
       ],
     );
   }
 
+  /// Tap on a contact label on the compass: select / deselect that contact.
   void _handleCompassTap(Offset tap) {
     if (onContactTap == null || currentPosition == null) return;
     final labels = _layoutContactLabels(
@@ -93,7 +94,7 @@ class CompassHeader extends StatelessWidget {
       contacts: contacts,
       zoomLevel: zoomLevel,
     );
-    // Сверху рисуется последняя плашка — проверяем с конца
+    // The last label is drawn on top, so check from the end
     for (final label in labels.reversed) {
       if (label.rect.inflate(4).contains(tap)) {
         onContactTap!(selectedContact == label.contact ? null : label.contact);
@@ -101,7 +102,7 @@ class CompassHeader extends StatelessWidget {
       }
     }
   }
-  
+
   Widget _buildInfoRow(
     BuildContext context,
     double? heading,
@@ -231,7 +232,6 @@ class _LargeCompassPainter extends CustomPainter {
       );
       final isCardinal = i % 90 == 0;
       final isMajor = i % 30 == 0;
-
       final startRadius = isCardinal
           ? radius - 25
           : (isMajor ? radius - 15 : radius - 10);
@@ -243,11 +243,9 @@ class _LargeCompassPainter extends CustomPainter {
         center.dx + radius * cos(angle),
         center.dy + radius * sin(angle),
       );
-
       final markerPaint = Paint()
         ..color = isCardinal ? Colors.red : Colors.grey
         ..strokeWidth = isCardinal ? 3 : (isMajor ? 2 : 1);
-
       canvas.drawLine(start, end, markerPaint);
     }
 
@@ -261,7 +259,6 @@ class _LargeCompassPainter extends CustomPainter {
       );
       final x = center.dx + (radius - 35) * cos(angle);
       final y = center.dy + (radius - 35) * sin(angle);
-
       textPainter.text = TextSpan(
         text: directions[i],
         style: TextStyle(
@@ -290,7 +287,7 @@ class _LargeCompassPainter extends CustomPainter {
         ..color = Colors.lightBlue.withValues(alpha: 0.3)
         ..style = PaintingStyle.stroke
         ..strokeWidth = 1.5;
-      // Сначала все линии, потом плашки — чтобы линии не перекрывали текст
+      // Lines first, then labels, so lines never cover the text
       for (final label in labels) {
         canvas.drawLine(center, label.anchor, linePaint);
       }
@@ -307,9 +304,9 @@ class _LargeCompassPainter extends CustomPainter {
         canvas.drawRRect(
           rrect,
           Paint()
-            ..color = (isSelected ? Colors.orange : Colors.grey.shade500)
+            ..color = isSelected ? Colors.orange : Colors.grey.shade500
             ..style = PaintingStyle.stroke
-            ..strokeWidth = (isSelected ? 2.0 : 0.8),
+            ..strokeWidth = isSelected ? 2.0 : 0.8,
         );
         label.textPainter.paint(
           canvas,
@@ -466,16 +463,7 @@ class _LargeCompassPainter extends CustomPainter {
   }
 
   double _calculateBearing(double lat1, double lon1, double lat2, double lon2) {
-    final dLon = (lon2 - lon1) * pi / 180;
-    final lat1Rad = lat1 * pi / 180;
-    final lat2Rad = lat2 * pi / 180;
-
-    final y = sin(dLon) * cos(lat2Rad);
-    final x =
-        cos(lat1Rad) * sin(lat2Rad) - sin(lat1Rad) * cos(lat2Rad) * cos(dLon);
-
-    final bearing = atan2(y, x) * 180 / pi;
-    return (bearing + 360) % 360;
+    return _bearingDegrees(lat1, lon1, lat2, lon2);
   }
 
   double _calculateDistance(
@@ -484,27 +472,11 @@ class _LargeCompassPainter extends CustomPainter {
     double lat2,
     double lon2,
   ) {
-    const R = 6371000; // Earth's radius in meters
-    final dLat = (lat2 - lat1) * pi / 180;
-    final dLon = (lon2 - lon1) * pi / 180;
-
-    final a =
-        sin(dLat / 2) * sin(dLat / 2) +
-        cos(lat1 * pi / 180) *
-            cos(lat2 * pi / 180) *
-            sin(dLon / 2) *
-            sin(dLon / 2);
-
-    final c = 2 * atan2(sqrt(a), sqrt(1 - a));
-    return R * c;
+    return _distanceMeters(lat1, lon1, lat2, lon2);
   }
 
   String _formatDistance(double meters) {
-    if (meters < 1000) {
-      return '${meters.round()}m';
-    } else {
-      return '${(meters / 1000).toStringAsFixed(1)}km';
-    }
+    return _formatDistanceText(meters);
   }
 
   @override
@@ -533,7 +505,6 @@ class _LocationFormatToggleState extends State<_LocationFormatToggle> {
 
     final l10n = AppLocalizations.of(context)!;
     final String displayText;
-
     if (_format == CoordinateDisplayFormat.decimal) {
       displayText = l10n.latLonFormat(
         position.latitude.toStringAsFixed(5),
@@ -576,24 +547,32 @@ class _LocationFormatToggleState extends State<_LocationFormatToggle> {
   }
 }
 
-
-/// Плашка контакта на компасе: позиция, область для тапа и текст.
+/// Contact label on the compass: position, tap area and text.
 class _ContactLabel {
   final Contact contact;
   final Offset anchor;
   final Rect rect;
   final TextPainter textPainter;
+
   const _ContactLabel(this.contact, this.anchor, this.rect, this.textPainter);
 }
 
-/// Обрезка имени до 8 символов с многоточием.
+/// Shorten a name to 8 characters with an ellipsis.
 String _shortName(String name) {
   final chars = name.characters;
   return chars.length > 8 ? '${chars.take(8).toString()}…' : name;
 }
 
-/// Расчёт положения плашек. Используется и для рисования, и для тапа,
-/// поэтому плашка нажимается ровно там, где нарисована.
+String _formatDistanceText(double meters) {
+  if (meters < 1000) {
+    return '${meters.round()}m';
+  } else {
+    return '${(meters / 1000).toStringAsFixed(1)}km';
+  }
+}
+
+/// Calculates where contact labels are placed. Used both for drawing and for
+/// tap detection, so a label reacts exactly where it is drawn.
 List<_ContactLabel> _layoutContactLabels({
   required Size size,
   required double heading,
@@ -603,6 +582,7 @@ List<_ContactLabel> _layoutContactLabels({
 }) {
   final center = Offset(size.width / 2, size.height / 2);
   final radius = size.width / 2;
+  // Base distance for zoom level 1.0 (in meters)
   final baseDistance = 1000.0 / zoomLevel;
   final result = <_ContactLabel>[];
 
@@ -610,16 +590,27 @@ List<_ContactLabel> _layoutContactLabels({
     final loc = contact.displayLocation;
     if (loc == null) continue;
 
-    final bearing = _bearingDegrees(currentPosition.latitude,
-        currentPosition.longitude, loc.latitude, loc.longitude);
-    final distance = _distanceMeters(currentPosition.latitude,
-        currentPosition.longitude, loc.latitude, loc.longitude);
+    final bearing = _bearingDegrees(
+      currentPosition.latitude,
+      currentPosition.longitude,
+      loc.latitude,
+      loc.longitude,
+    );
+    final distance = _distanceMeters(
+      currentPosition.latitude,
+      currentPosition.longitude,
+      loc.latitude,
+      loc.longitude,
+    );
 
+    // Adjust bearing relative to current heading
     final relativeBearing = (bearing - heading + 360) % 360;
     final angle = relativeBearing * pi / 180 - pi / 2;
     final r = radius * (distance / baseDistance).clamp(0.0, 1.0) * 0.85;
-    final anchor =
-        Offset(center.dx + r * cos(angle), center.dy + r * sin(angle));
+    final anchor = Offset(
+      center.dx + r * cos(angle),
+      center.dy + r * sin(angle),
+    );
 
     final tp = TextPainter(
       textDirection: TextDirection.ltr,
@@ -627,9 +618,7 @@ List<_ContactLabel> _layoutContactLabels({
       text: TextSpan(
         children: [
           TextSpan(
-            text: distance < 1000
-                ? '${distance.round()}m'
-                : '${(distance / 1000).toStringAsFixed(1)}km',
+            text: _formatDistanceText(distance),
             style: const TextStyle(
               color: Colors.black,
               fontSize: 9,
@@ -661,17 +650,20 @@ double _bearingDegrees(double lat1, double lon1, double lat2, double lon2) {
   final y = sin(dLon) * cos(lat2Rad);
   final x =
       cos(lat1Rad) * sin(lat2Rad) - sin(lat1Rad) * cos(lat2Rad) * cos(dLon);
-  return (atan2(y, x) * 180 / pi + 360) % 360;
+  final bearing = atan2(y, x) * 180 / pi;
+  return (bearing + 360) % 360;
 }
 
 double _distanceMeters(double lat1, double lon1, double lat2, double lon2) {
-  const R = 6371000;
+  const R = 6371000; // Earth's radius in meters
   final dLat = (lat2 - lat1) * pi / 180;
   final dLon = (lon2 - lon1) * pi / 180;
-  final a = sin(dLat / 2) * sin(dLat / 2) +
+  final a =
+      sin(dLat / 2) * sin(dLat / 2) +
       cos(lat1 * pi / 180) *
           cos(lat2 * pi / 180) *
           sin(dLon / 2) *
           sin(dLon / 2);
-  return R * 2 * atan2(sqrt(a), sqrt(1 - a));
+  final c = 2 * atan2(sqrt(a), sqrt(1 - a));
+  return R * c;
 }
