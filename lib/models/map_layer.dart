@@ -180,7 +180,6 @@ class MapLayer {
   static const List<MapLayer> allLayers = [
     openStreetMap,
     openTopoMap,
-    mapyOutdoor,
     esriWorldImagery,
     googleHybrid,
     googleRoadmap,
@@ -189,6 +188,9 @@ class MapLayer {
   ];
 
   static MapLayer fromType(MapLayerType type) {
-    return allLayers.firstWhere((layer) => layer.type == type);
+    return allLayers.firstWhere(
+      (layer) => layer.type == type,
+      orElse: () => openStreetMap,
+    );
   }
 }
