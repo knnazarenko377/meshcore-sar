@@ -30,7 +30,6 @@ environment:
 dependencies:
   flutter:
     sdk: flutter
-    flutter_foreground_task: ^11.0.3
   flutter_localizations:
     sdk: flutter
 
