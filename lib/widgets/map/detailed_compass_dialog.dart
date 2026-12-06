@@ -110,12 +110,10 @@ class _DetailedCompassDialogState extends State<DetailedCompassDialog> {
           if (!mounted) {
             return;
           }
-
           if (error is MissingPluginException) {
             debugPrint('Compass plugin is unavailable on this platform');
             return;
           }
-
           debugPrint('Compass dialog stream error: $error');
         },
       );
@@ -235,6 +233,24 @@ class _DetailedCompassDialogState extends State<DetailedCompassDialog> {
     }).toList();
   }
 
+  // Contacts shown on the compass: always all filtered contacts,
+  // so the other labels stay visible when one contact is selected.
+  List<Contact> _getCompassContacts() {
+    if (_selectedSarMarker != null) return [];
+    final list = widget.contacts
+        .where(
+          (c) =>
+              (_showContacts && !c.isRepeater && !c.isRoom) ||
+              (_showRepeaters && c.isRepeater),
+        )
+        .toList();
+    // Keep the selected contact visible even if its type is filtered out
+    if (_selectedContact != null && !list.contains(_selectedContact)) {
+      list.add(_selectedContact!);
+    }
+    return list;
+  }
+
   void _handleZoomUpdate(double scale) {
     setState(() {
       // Calculate scale delta from previous scale
@@ -289,6 +305,7 @@ class _DetailedCompassDialogState extends State<DetailedCompassDialog> {
       // Base distance at 1x zoom is 1000m
       // We want target at 70% of radius, so: targetDistance / zoomLevel = 700m
       final targetZoom = (targetDistance / 700.0).clamp(_minZoom, _maxZoom);
+
       setState(() {
         _zoomLevel = targetZoom;
       });
@@ -389,19 +406,7 @@ class _DetailedCompassDialogState extends State<DetailedCompassDialog> {
                     position: position,
                     hasHeading: heading != null,
                     currentPosition: position,
-                    contacts: _selectedContact != null
-                        ? [_selectedContact!]
-                        : (_selectedSarMarker != null
-                              ? []
-                              : widget.contacts
-                                    .where(
-                                      (c) =>
-                                          (_showContacts &&
-                                              !c.isRepeater &&
-                                              !c.isRoom) ||
-                                          (_showRepeaters && c.isRepeater),
-                                    )
-                                    .toList()),
+                    contacts: _getCompassContacts(),
                     sarMarkers: _selectedSarMarker != null
                         ? [_selectedSarMarker!]
                         : (_selectedContact != null
@@ -412,6 +417,17 @@ class _DetailedCompassDialogState extends State<DetailedCompassDialog> {
                     onZoomUpdate: _handleZoomUpdate,
                     onScaleStart: _handleScaleStart,
                     onScaleEnd: _handleScaleEnd,
+                    selectedContact: _selectedContact,
+                    // Tap on a label on the compass highlights the contact
+                    // in the list below (no zoom change, labels stay in place)
+                    onContactTap: (contact) {
+                      setState(() {
+                        _selectedContact = contact;
+                        if (contact != null) {
+                          _selectedSarMarker = null;
+                        }
+                      });
+                    },
                   ),
                   const SizedBox(height: 12),
                   // Selected item detail view
@@ -535,7 +551,6 @@ class _DetailedCompassDialogState extends State<DetailedCompassDialog> {
       icon = Icons.person;
       color = Theme.of(context).colorScheme.primary;
       targetLocation = _selectedContact!.displayLocation;
-
       if (targetLocation != null) {
         bearing = _calculateBearing(
           position.latitude,
@@ -550,7 +565,6 @@ class _DetailedCompassDialogState extends State<DetailedCompassDialog> {
           targetLocation.longitude,
         );
       }
-
       // Show voltage/battery if available
       if (_selectedContact!.telemetry?.batteryMilliVolts != null) {
         final volts = (_selectedContact!.telemetry!.batteryMilliVolts! / 1000)
