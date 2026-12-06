@@ -23,6 +23,8 @@ class CompassHeader extends StatelessWidget {
   final ValueChanged<double> onZoomUpdate;
   final VoidCallback onScaleStart;
   final VoidCallback onScaleEnd;
+  final Contact? selectedContact;
+  final ValueChanged<Contact?>? onContactTap;
 
   const CompassHeader({
     super.key,
@@ -37,6 +39,8 @@ class CompassHeader extends StatelessWidget {
     required this.onZoomUpdate,
     required this.onScaleStart,
     required this.onScaleEnd,
+    this.selectedContact,
+    this.onContactTap,
   });
 
   @override
@@ -51,33 +55,53 @@ class CompassHeader extends StatelessWidget {
         if (position != null) _LocationFormatToggle(position: position),
         const SizedBox(height: 12),
         // Large compass with zoom controls
-        GestureDetector(
-          onScaleStart: (details) {
-            onScaleStart();
-          },
-          onScaleUpdate: (details) {
-            onZoomUpdate(details.scale);
-          },
-          onScaleEnd: (details) {
-            onScaleEnd();
-          },
-          child: SizedBox(
-            width: 300,
-            height: 300,
-            child: _DetailedCompassPainter(
-              heading: heading ?? 0,
-              hasHeading: hasHeading,
-              currentPosition: currentPosition,
-              contacts: contacts,
-              sarMarkers: sarMarkers,
-              zoomLevel: zoomLevel,
+          GestureDetector(
+            onScaleStart: (details) {
+              onScaleStart();
+            },
+            onScaleUpdate: (details) {
+              onZoomUpdate(details.scale);
+            },
+            onScaleEnd: (details) {
+              onScaleEnd();
+            },
+            onTapUp: (details) => _handleCompassTap(details.localPosition),
+            child: SizedBox(
+              width: 300,
+              height: 300,
+              child: _DetailedCompassPainter(
+                heading: heading ?? 0,
+                hasHeading: hasHeading,
+                currentPosition: currentPosition,
+                contacts: contacts,
+                sarMarkers: sarMarkers,
+                zoomLevel: zoomLevel,
+                selectedContact: selectedContact,
+              ),
             ),
           ),
-        ),
       ],
     );
   }
 
+  void _handleCompassTap(Offset tap) {
+    if (onContactTap == null || currentPosition == null) return;
+    final labels = _layoutContactLabels(
+      size: const Size(300, 300),
+      heading: heading ?? 0,
+      currentPosition: currentPosition!,
+      contacts: contacts,
+      zoomLevel: zoomLevel,
+    );
+    // Сверху рисуется последняя плашка — проверяем с конца
+    for (final label in labels.reversed) {
+      if (label.rect.inflate(4).contains(tap)) {
+        onContactTap!(selectedContact == label.contact ? null : label.contact);
+        return;
+      }
+    }
+  }
+  
   Widget _buildInfoRow(
     BuildContext context,
     double? heading,
@@ -139,6 +163,7 @@ class _DetailedCompassPainter extends StatelessWidget {
   final List<Contact> contacts;
   final List<SarMarker> sarMarkers;
   final double zoomLevel;
+  final Contact? selectedContact;
 
   const _DetailedCompassPainter({
     required this.heading,
@@ -147,6 +172,7 @@ class _DetailedCompassPainter extends StatelessWidget {
     required this.contacts,
     required this.sarMarkers,
     this.zoomLevel = 1.0,
+    this.selectedContact,
   });
 
   @override
@@ -159,6 +185,7 @@ class _DetailedCompassPainter extends StatelessWidget {
         contacts: contacts,
         sarMarkers: sarMarkers,
         zoomLevel: zoomLevel,
+        selectedContact: selectedContact,
       ),
       child: Container(),
     );
@@ -172,6 +199,7 @@ class _LargeCompassPainter extends CustomPainter {
   final List<Contact> contacts;
   final List<SarMarker> sarMarkers;
   final double zoomLevel;
+  final Contact? selectedContact;
 
   _LargeCompassPainter({
     required this.heading,
@@ -180,6 +208,7 @@ class _LargeCompassPainter extends CustomPainter {
     required this.contacts,
     required this.sarMarkers,
     this.zoomLevel = 1.0,
+    this.selectedContact,
   });
 
   @override
@@ -248,118 +277,47 @@ class _LargeCompassPainter extends CustomPainter {
       );
     }
 
-    // Draw contacts as dots relative to distance, scaled by zoom level
+    // Draw contacts: direction line + tappable label (distance + name)
     if (currentPosition != null && contacts.isNotEmpty) {
-      // Calculate distances for all contacts
-      final contactsWithDistance = contacts
-          .where((c) => c.displayLocation != null)
-          .map((contact) {
-            final bearing = _calculateBearing(
-              currentPosition!.latitude,
-              currentPosition!.longitude,
-              contact.displayLocation!.latitude,
-              contact.displayLocation!.longitude,
-            );
-            final distance = _calculateDistance(
-              currentPosition!.latitude,
-              currentPosition!.longitude,
-              contact.displayLocation!.latitude,
-              contact.displayLocation!.longitude,
-            );
-            return {
-              'contact': contact,
-              'bearing': bearing,
-              'distance': distance,
-            };
-          })
-          .toList();
-
-      if (contactsWithDistance.isEmpty) return;
-
-      // Base distance for zoom level 1.0 (in meters)
-      // At 1x zoom, contacts within 1km appear inside the compass
-      final baseDistance = 1000.0 / zoomLevel;
-
-      for (final item in contactsWithDistance) {
-        final bearing = item['bearing'] as double;
-        final distance = item['distance'] as double;
-
-        // Adjust bearing relative to current heading
-        final relativeBearing = (bearing - heading + 360) % 360;
-        final angle = relativeBearing * pi / 180 - pi / 2;
-
-        // Calculate normalized distance (0 to 1, where 1 is at the rim)
-        // Apply zoom level: higher zoom = contacts appear closer
-        double normalizedDistance = (distance / baseDistance).clamp(0.0, 1.0);
-
-        // Calculate contact position radius (from center to rim based on distance)
-        final contactRadius =
-            radius * normalizedDistance * 0.85; // 0.85 to keep inside rim
-
-        // Position of contact dot
-        final dotX = center.dx + contactRadius * cos(angle);
-        final dotY = center.dy + contactRadius * sin(angle);
-
-        // Draw line from center to contact
-        final linePaint = Paint()
-          ..color = Colors.lightBlue.withValues(alpha: 0.3)
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 1.5;
-        canvas.drawLine(center, Offset(dotX, dotY), linePaint);
-
-        // Draw contact dot (size varies with zoom)
-        final dotSize = (6.0 * (1.0 + zoomLevel * 0.3)).clamp(4.0, 12.0);
-        final dotPaint = Paint()
-          ..color = Colors.lightBlue
-          ..style = PaintingStyle.fill;
-        canvas.drawCircle(Offset(dotX, dotY), dotSize, dotPaint);
-
-        // Draw darker shade border (same color family)
-        final borderPaint = Paint()
-          ..color = Colors.blue.shade800
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 2.5;
-        canvas.drawCircle(Offset(dotX, dotY), dotSize, borderPaint);
-
-        // Draw distance label near the contact (only if not too crowded)
-        if (zoomLevel >= 0.75) {
-          final distanceText = _formatDistance(distance);
-          final labelOffset = dotSize + 12;
-          final labelX = center.dx + (contactRadius + labelOffset) * cos(angle);
-          final labelY = center.dy + (contactRadius + labelOffset) * sin(angle);
-
-          textPainter.text = TextSpan(
-            text: distanceText,
-            style: const TextStyle(
-              color: Colors.lightBlue,
-              fontSize: 9,
-              fontWeight: FontWeight.bold,
-            ),
-          );
-          textPainter.layout();
-
-          // Draw background for readability
-          final bgRect = RRect.fromRectAndRadius(
-            Rect.fromCenter(
-              center: Offset(labelX, labelY),
-              width: textPainter.width + 4,
-              height: textPainter.height + 2,
-            ),
-            const Radius.circular(3),
-          );
-          final bgPaint = Paint()
-            ..color = Colors.white.withValues(alpha: 0.9)
-            ..style = PaintingStyle.fill;
-          canvas.drawRRect(bgRect, bgPaint);
-
-          textPainter.paint(
-            canvas,
-            Offset(
-              labelX - textPainter.width / 2,
-              labelY - textPainter.height / 2,
-            ),
-          );
-        }
+      final labels = _layoutContactLabels(
+        size: size,
+        heading: heading,
+        currentPosition: currentPosition!,
+        contacts: contacts,
+        zoomLevel: zoomLevel,
+      );
+      final linePaint = Paint()
+        ..color = Colors.lightBlue.withValues(alpha: 0.3)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.5;
+      // Сначала все линии, потом плашки — чтобы линии не перекрывали текст
+      for (final label in labels) {
+        canvas.drawLine(center, label.anchor, linePaint);
+      }
+      for (final label in labels) {
+        final isSelected = label.contact == selectedContact;
+        final rrect =
+            RRect.fromRectAndRadius(label.rect, const Radius.circular(3));
+        canvas.drawRRect(
+          rrect,
+          Paint()
+            ..color = Colors.white.withValues(alpha: 0.95)
+            ..style = PaintingStyle.fill,
+        );
+        canvas.drawRRect(
+          rrect,
+          Paint()
+            ..color = (isSelected ? Colors.orange : Colors.grey.shade500)
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = (isSelected ? 2.0 : 0.8),
+        );
+        label.textPainter.paint(
+          canvas,
+          Offset(
+            label.rect.center.dx - label.textPainter.width / 2,
+            label.rect.center.dy - label.textPainter.height / 2,
+          ),
+        );
       }
     }
 
@@ -616,4 +574,104 @@ class _LocationFormatToggleState extends State<_LocationFormatToggle> {
       ),
     );
   }
+}
+
+
+/// Плашка контакта на компасе: позиция, область для тапа и текст.
+class _ContactLabel {
+  final Contact contact;
+  final Offset anchor;
+  final Rect rect;
+  final TextPainter textPainter;
+  const _ContactLabel(this.contact, this.anchor, this.rect, this.textPainter);
+}
+
+/// Обрезка имени до 8 символов с многоточием.
+String _shortName(String name) {
+  final chars = name.characters;
+  return chars.length > 8 ? '${chars.take(8).toString()}…' : name;
+}
+
+/// Расчёт положения плашек. Используется и для рисования, и для тапа,
+/// поэтому плашка нажимается ровно там, где нарисована.
+List<_ContactLabel> _layoutContactLabels({
+  required Size size,
+  required double heading,
+  required Position currentPosition,
+  required List<Contact> contacts,
+  required double zoomLevel,
+}) {
+  final center = Offset(size.width / 2, size.height / 2);
+  final radius = size.width / 2;
+  final baseDistance = 1000.0 / zoomLevel;
+  final result = <_ContactLabel>[];
+
+  for (final contact in contacts) {
+    final loc = contact.displayLocation;
+    if (loc == null) continue;
+
+    final bearing = _bearingDegrees(currentPosition.latitude,
+        currentPosition.longitude, loc.latitude, loc.longitude);
+    final distance = _distanceMeters(currentPosition.latitude,
+        currentPosition.longitude, loc.latitude, loc.longitude);
+
+    final relativeBearing = (bearing - heading + 360) % 360;
+    final angle = relativeBearing * pi / 180 - pi / 2;
+    final r = radius * (distance / baseDistance).clamp(0.0, 1.0) * 0.85;
+    final anchor =
+        Offset(center.dx + r * cos(angle), center.dy + r * sin(angle));
+
+    final tp = TextPainter(
+      textDirection: TextDirection.ltr,
+      textAlign: TextAlign.center,
+      text: TextSpan(
+        children: [
+          TextSpan(
+            text: distance < 1000
+                ? '${distance.round()}m'
+                : '${(distance / 1000).toStringAsFixed(1)}km',
+            style: const TextStyle(
+              color: Colors.black,
+              fontSize: 9,
+              fontWeight: FontWeight.bold,
+            ),
+          ),
+          TextSpan(
+            text: '\n${_shortName(contact.displayName)}',
+            style: const TextStyle(color: Colors.black87, fontSize: 7),
+          ),
+        ],
+      ),
+    )..layout();
+
+    final rect = Rect.fromCenter(
+      center: anchor,
+      width: tp.width + 6,
+      height: tp.height + 2,
+    );
+    result.add(_ContactLabel(contact, anchor, rect, tp));
+  }
+  return result;
+}
+
+double _bearingDegrees(double lat1, double lon1, double lat2, double lon2) {
+  final dLon = (lon2 - lon1) * pi / 180;
+  final lat1Rad = lat1 * pi / 180;
+  final lat2Rad = lat2 * pi / 180;
+  final y = sin(dLon) * cos(lat2Rad);
+  final x =
+      cos(lat1Rad) * sin(lat2Rad) - sin(lat1Rad) * cos(lat2Rad) * cos(dLon);
+  return (atan2(y, x) * 180 / pi + 360) % 360;
+}
+
+double _distanceMeters(double lat1, double lon1, double lat2, double lon2) {
+  const R = 6371000;
+  final dLat = (lat2 - lat1) * pi / 180;
+  final dLon = (lon2 - lon1) * pi / 180;
+  final a = sin(dLat / 2) * sin(dLat / 2) +
+      cos(lat1 * pi / 180) *
+          cos(lat2 * pi / 180) *
+          sin(dLon / 2) *
+          sin(dLon / 2);
+  return R * 2 * atan2(sqrt(a), sqrt(1 - a));
 }
