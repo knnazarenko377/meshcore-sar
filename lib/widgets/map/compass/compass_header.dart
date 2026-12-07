@@ -94,8 +94,9 @@ class CompassHeader extends StatelessWidget {
       contacts: contacts,
       zoomLevel: zoomLevel,
     );
-    // The last label is drawn on top, so check from the end
-    for (final label in labels.reversed) {
+    // The selected label is drawn on top, so it is checked first
+    final ordered = _selectedOnTop(labels, selectedContact);
+    for (final label in ordered.reversed) {
       if (label.rect.inflate(4).contains(tap)) {
         onContactTap!(selectedContact == label.contact ? null : label.contact);
         return;
@@ -291,20 +292,23 @@ class _LargeCompassPainter extends CustomPainter {
       for (final label in labels) {
         canvas.drawLine(center, label.anchor, linePaint);
       }
-      for (final label in labels) {
+      // Selected label is drawn last, so it lies on top of the others
+      for (final label in _selectedOnTop(labels, selectedContact)) {
         final isSelected = label.contact == selectedContact;
         final rrect =
             RRect.fromRectAndRadius(label.rect, const Radius.circular(3));
         canvas.drawRRect(
           rrect,
           Paint()
-            ..color = Colors.white.withValues(alpha: 0.95)
+            ..color = isSelected
+                ? Colors.yellow
+                : Colors.white.withValues(alpha: 0.95)
             ..style = PaintingStyle.fill,
         );
         canvas.drawRRect(
           rrect,
           Paint()
-            ..color = isSelected ? Colors.orange : Colors.grey.shade500
+            ..color = isSelected ? Colors.red : Colors.grey.shade500
             ..style = PaintingStyle.stroke
             ..strokeWidth = isSelected ? 2.0 : 0.8,
         );
@@ -557,6 +561,18 @@ class _ContactLabel {
   const _ContactLabel(this.contact, this.anchor, this.rect, this.textPainter);
 }
 
+/// Returns labels with the selected one moved to the end (drawn on top).
+List<_ContactLabel> _selectedOnTop(
+  List<_ContactLabel> labels,
+  Contact? selected,
+) {
+  if (selected == null) return labels;
+  return [
+    ...labels.where((l) => l.contact != selected),
+    ...labels.where((l) => l.contact == selected),
+  ];
+}
+
 /// Shorten a name to 8 characters with an ellipsis.
 String _shortName(String name) {
   final chars = name.characters;
@@ -627,7 +643,11 @@ List<_ContactLabel> _layoutContactLabels({
           ),
           TextSpan(
             text: '\n${_shortName(contact.displayName)}',
-            style: const TextStyle(color: Colors.black87, fontSize: 7),
+            style: const TextStyle(
+              color: Colors.black,
+              fontSize: 8.5,
+              fontWeight: FontWeight.w600,
+            ),
           ),
         ],
       ),
